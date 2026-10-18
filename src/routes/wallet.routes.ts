@@ -69,4 +69,52 @@ router.get('/:customerId', async (req: Request, res: Response) => {
   }
 });
 
+// Deposit / Top-up Saldo E-Wallet (Simulasi QRIS/VA)
+router.post('/topup', async (req: Request, res: Response) => {
+  try {
+    const { customerId = 'CUS-00125', amount = 50000, paymentMethod = 'QRIS' } = req.body;
+    const topupAmount = Number(amount);
+    if (!topupAmount || topupAmount <= 0) {
+      return res.status(400).json({ success: false, message: 'Nominal top up tidak valid' });
+    }
+
+    const customer = await prisma.customer.findFirst({
+      where: { OR: [{ customerId }, { phone: customerId }] },
+    });
+    if (!customer) {
+      return res.status(404).json({ success: false, message: 'Nasabah tidak ditemukan' });
+    }
+
+    const balanceBefore = customer.walletBalance;
+    const balanceAfter = balanceBefore + topupAmount;
+
+    await prisma.$transaction(async (tx) => {
+      await tx.customer.update({
+        where: { id: customer.id },
+        data: { walletBalance: balanceAfter },
+      });
+
+      await tx.eWalletTransaction.create({
+        data: {
+          customerId: customer.id,
+          type: 'CREDIT_TOPUP',
+          amount: topupAmount,
+          balanceBefore,
+          balanceAfter,
+          description: `Deposit Top Up Saldo via ${paymentMethod} (Khusus Ongkir)`,
+          isWithdrawable: false,
+        },
+      });
+    });
+
+    res.json({
+      success: true,
+      message: `Deposit Top Up sebesar Rp ${topupAmount.toLocaleString('id-ID')} berhasil`,
+      activeBalance: balanceAfter,
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 export default router;
