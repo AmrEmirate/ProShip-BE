@@ -1,0 +1,184 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Customer {
+  id             String               @id @default(uuid())
+  customerId     String               @unique // e.g. CUS-00125
+  fullName       String
+  phone          String               @unique // WhatsApp primary lookup
+  email          String?
+  passwordHash   String?
+  walletBalance  Float                @default(0.0)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  addresses      Address[]
+  orders         Order[]
+  walletLedger   EWalletTransaction[]
+  disputeTickets DisputeTicket[]
+
+  @@map("customers")
+}
+
+model Address {
+  id            String    @id @default(uuid())
+  addressId     String    @unique // e.g. ADR-1092
+  customerId    String
+  label         String    // "Rumah", "Kantor", "Gudang"
+  recipientName String
+  phone         String
+  fullAddress   String
+  district      String
+  city          String
+  postalCode    String?
+  latitude      Float?
+  longitude     Float?
+  isDefault     Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  customer      Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  orders        Order[]
+
+  @@map("addresses")
+}
+
+model Order {
+  id                   String               @id @default(uuid())
+  orderId              String               @unique // e.g. ORD-20261005-0088
+  customerId           String
+  addressId            String?
+
+  senderName           String
+  senderPhone          String
+  senderAddress        String
+
+  recipientName        String
+  recipientPhone       String
+  recipientAddress     String
+  recipientCity        String
+
+  totalPieces          Int                  @default(1)
+  estimatedWeight      Float                // in kg
+  actualHubWeight      Float?               // in kg (from sorting HUB)
+  weightCategory       String               // "LESS_1KG", "BOX_SEPATU", "BOX_INDOMIE", "CUSTOM", "AI_CAMERA"
+
+  courierName          String               // e.g. "J&T Express", "JNE", "SiCepat"
+  courierService       String               // "REGULAR", "EXPRESS", "BEST"
+  basePrice            Float
+  walletDeduction      Float                @default(0.0)
+  amountPaid           Float
+  paymentMethod        String               // "SPLIT_PAYMENT", "QRIS", "VA", "WALLET_ONLY"
+  paymentStatus        String               @default("PAID") // "PAID", "PENDING", "FAILED"
+
+  proshipResi          String               @unique // Customer-facing PS-882731
+  pickupCode           String               // Visual Code e.g. P7K42
+  partnerAwb           String?              // e.g. JP9912038411
+
+  status               String               @default("READY_FOR_PICKUP") 
+  // "ORDER_CREATED", "READY_FOR_PICKUP", "PICKED_UP", "HUB_RECEIVED", "HUB_AUDIT_COMPLETED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERED", "DELIVERY_EXCEPTION", "DISPUTED", "CANCELLED"
+
+  hubAuditStatus       String               @default("PENDING_AUDIT")
+  // "PENDING_AUDIT", "MATCHED", "OVERPAYMENT_REFUNDED", "UNDERPAYMENT_PENDING", "SETTLED"
+
+  overpaymentAmount    Float                @default(0.0)
+  underpaymentAmount   Float                @default(0.0)
+  underpaymentPayLink  String?
+
+  slaDeadline          DateTime?
+  deliveredAt          DateTime?
+
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+
+  customer             Customer             @relation(fields: [customerId], references: [id])
+  address              Address?             @relation(fields: [addressId], references: [id])
+  parcels              Parcel[]
+  walletTransactions   EWalletTransaction[]
+  disputeTickets       DisputeTicket[]
+  hubAuditLogs         HubAuditLog[]
+
+  @@map("orders")
+}
+
+model Parcel {
+  id             String    @id @default(uuid())
+  parcelId       String    @unique // e.g. PCL-0088-01
+  orderId        String
+  pieceNumber    Int
+  boxType        String?
+  estWeight      Float
+  hubActualWeight Float?
+  lengthCm       Float?
+  widthCm        Float?
+  heightCm       Float?
+  status         String    @default("STAGED")
+
+  order          Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("parcels")
+}
+
+model EWalletTransaction {
+  id             String    @id @default(uuid())
+  customerId     String
+  orderId        String?
+  type           String    // "CREDIT_OVERPAYMENT", "CREDIT_CLAIM_REFUND", "DEBIT_ORDER_PAYMENT"
+  amount         Float
+  balanceBefore  Float
+  balanceAfter   Float
+  description    String
+  isWithdrawable Boolean   @default(false) // ALWAYS false per Proship Disclaimer
+  createdAt      DateTime  @default(now())
+
+  customer       Customer  @relation(fields: [customerId], references: [id])
+  order          Order?    @relation(fields: [orderId], references: [id])
+
+  @@map("ewallet_transactions")
+}
+
+model DisputeTicket {
+  id                      String    @id @default(uuid())
+  ticketId                String    @unique // e.g. TKT-AI-9021
+  orderId                 String
+  customerId              String
+  channel                 String    @default("WHATSAPP") // "WHATSAPP", "WEB_CHAT", "PROACTIVE_SLA"
+  intent                  String    // "DELAYED_SHIPMENT", "LOST_PACKAGE", "DAMAGED_PACKAGE", "MISSING_PARCEL_KOLI", "STATUS_CHECK"
+  customerMessage         String
+  aiDiagnosis             String
+  biteshipTicketRef       String?
+  biteshipStatus          String?
+  claimStatus             String    @default("UNDER_INVESTIGATION") 
+  // "NONE", "UNDER_INVESTIGATION", "CLAIM_APPROVED", "CLAIM_REJECTED", "REFUNDED_TO_WALLET"
+  refundAmount            Float     @default(0.0)
+  isResolvedByAI          Boolean   @default(true)
+  requiresHumanSupervisor Boolean   @default(false)
+  supervisorNotes         String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  order                   Order     @relation(fields: [orderId], references: [id])
+  customer                Customer  @relation(fields: [customerId], references: [id])
+
+  @@map("dispute_tickets")
+}
+
+model HubAuditLog {
+  id             String    @id @default(uuid())
+  orderId        String
+  rawPayload     String
+  verifiedWeight Float
+  hubLocation    String
+  operatorId     String?
+  createdAt      DateTime  @default(now())
+
+  order          Order     @relation(fields: [orderId], references: [id])
+
+  @@map("hub_audit_logs")
+}
