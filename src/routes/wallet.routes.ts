@@ -72,7 +72,10 @@ router.get('/:customerId', async (req: Request, res: Response) => {
 // Deposit / Top-up Saldo E-Wallet (Simulasi QRIS/VA)
 router.post('/topup', async (req: Request, res: Response) => {
   try {
-    const { customerId = 'CUS-00125', amount = 50000, paymentMethod = 'QRIS' } = req.body;
+    const { customerId, amount = 50000, paymentMethod = 'QRIS' } = req.body;
+    if (!customerId) {
+      return res.status(400).json({ success: false, message: 'ID Nasabah / Pelanggan wajib disertakan' });
+    }
     const topupAmount = Number(amount);
     if (!topupAmount || topupAmount <= 0) {
       return res.status(400).json({ success: false, message: 'Nominal top up tidak valid' });

@@ -38,6 +38,14 @@ router.post('/login-wa', async (req: Request, res: Response) => {
           addresses: true,
         },
       });
+    } else if (fullName && customer.fullName !== fullName) {
+      customer = await prisma.customer.update({
+        where: { id: customer.id },
+        data: { fullName },
+        include: {
+          addresses: true,
+        },
+      });
     }
 
     res.json({
