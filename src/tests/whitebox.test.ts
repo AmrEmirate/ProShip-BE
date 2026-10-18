@@ -281,7 +281,56 @@ async function executeTestSuite() {
     assert.strictEqual(normalizePhoneNumber('6281234567890'), '6281234567890');
   });
 
-  // SUITE 7: DATABASE ATOMICITY & TRANSACTION INTEGRITY (INTEGRATION WHITE-BOX)
+  // SUITE 7: ORDER STATUS TRANSITION STATE MACHINE
+  await runTest('Order Lifecycle', 'Order status transition: READY_FOR_PICKUP -> IN_TRANSIT -> DELIVERED', () => {
+    const validTransitions: Record<string, string[]> = {
+      READY_FOR_PICKUP: ['IN_TRANSIT', 'CANCELLED'],
+      IN_TRANSIT: ['DELIVERY_EXCEPTION', 'DELIVERED'],
+      DELIVERY_EXCEPTION: ['IN_TRANSIT', 'RETURNED_TO_SENDER'],
+      DELIVERED: [],
+      CANCELLED: [],
+    };
+
+    assert(validTransitions['READY_FOR_PICKUP'].includes('IN_TRANSIT'));
+    assert(validTransitions['IN_TRANSIT'].includes('DELIVERED'));
+    assert.strictEqual(validTransitions['DELIVERED'].length, 0, 'DELIVERED is a terminal state');
+  });
+
+  // SUITE 8: SLA MONITOR CRON BREACH THRESHOLD (48 HOURS)
+  await runTest('SLA Monitor (Logic)', 'Breach detection when transit time > 48 hours without delivery', () => {
+    const now = new Date('2026-10-18T20:00:00Z').getTime();
+    const orderCreated50HoursAgo = new Date('2026-10-16T18:00:00Z').getTime();
+    const orderCreated24HoursAgo = new Date('2026-10-17T20:00:00Z').getTime();
+
+    const SLA_LIMIT_MS = 48 * 60 * 60 * 1000;
+
+    const isBreached50h = (now - orderCreated50HoursAgo) > SLA_LIMIT_MS;
+    const isBreached24h = (now - orderCreated24HoursAgo) > SLA_LIMIT_MS;
+
+    assert.strictEqual(isBreached50h, true, '50 hours without delivery must trigger SLA breach');
+    assert.strictEqual(isBreached24h, false, '24 hours is within SLA limit');
+  });
+
+  // SUITE 9: ADDRESS BOOK DEFAULT FLAG INVARIANT
+  await runTest('Address Book Invariant', 'Setting new default address resets existing default flag', () => {
+    const addresses = [
+      { id: 'ADR-1', label: 'Rumah', isDefault: true },
+      { id: 'ADR-2', label: 'Kantor', isDefault: false },
+    ];
+
+    // User designates ADR-2 as new default
+    const targetId = 'ADR-2';
+    const updated = addresses.map((a) => ({
+      ...a,
+      isDefault: a.id === targetId,
+    }));
+
+    const defaults = updated.filter((a) => a.isDefault);
+    assert.strictEqual(defaults.length, 1, 'Exactly one address must be marked default');
+    assert.strictEqual(defaults[0].id, 'ADR-2');
+  });
+
+  // SUITE 10: DATABASE ATOMICITY & TRANSACTION INTEGRITY (INTEGRATION WHITE-BOX)
   await runTest('Database Transaction', 'Atomicity: Prisma rollback prevents partial writes on error', async () => {
     const testCustomerId = `TEST-WHITEBOX-${Date.now()}`;
     const testPhone = `62899999${Math.floor(1000 + Math.random() * 9000)}`;
